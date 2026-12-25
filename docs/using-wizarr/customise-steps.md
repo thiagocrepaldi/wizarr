@@ -352,6 +352,15 @@ Join our Discord community for support and updates!
 
 Only shows if `discord_url` is set in the `requires` field.
 
+When your users reach the server on more than one address, for example at home and on a VPN, add the others in **Other external URLs** (Servers → edit the server), one on each line:
+
+```
+wizarr.home.example.com = https://media.home.example.com
+wizarr.vpn.example.com = https://media.vpn.example.com
+```
+
+A user who opens Wizarr on `wizarr.vpn.example.com` then gets `https://media.vpn.example.com` in the steps and on the last page. On all other addresses of Wizarr, the user gets the external URL. An address without a port is for all ports. Behind a reverse proxy, Wizarr must know the address that the user opened: see [Reverse Proxy](../getting-started/reverse-proxy.md).
+
 ***
 
 ## 9 · Best Practices
