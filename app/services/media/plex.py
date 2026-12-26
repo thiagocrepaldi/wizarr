@@ -384,6 +384,20 @@ class PlexClient(MediaClient):
 
         return users_by_email
 
+    def _sync_owner(self, user: User) -> None:
+        """Show the owner of the server, who has every library and permission.
+
+        There is no share to change or remove: ``delete_user``, ``disable_user``
+        and the update methods find no such friend and leave Plex as it is.
+        """
+        user.username = getattr(self.admin, "title", None) or user.username
+        user.photo = getattr(self.admin, "thumb", None)
+        user.is_admin = True
+        user.allow_downloads = True
+        user.allow_live_tv = True
+        user.allow_camera_upload = True
+        user.set_accessible_libraries(None)
+
     def _sync_user_permissions(
         self,
         user: User,
@@ -1307,6 +1321,12 @@ class PlexClient(MediaClient):
         if self._skip_prune_on_empty_remote(not plex_users_by_email, known_users):
             return known_users
 
+        # Plex lists the people the server is shared with, not its owner. Add
+        # the owner after the check above: an empty list still means "no answer".
+        owner_email = getattr(self.admin, "email", None)
+        if owner_email:
+            plex_users_by_email[owner_email] = self.admin
+
         # Remove users no longer in Plex, add new users
         users_to_sync = []
         for db_user in known_users:
@@ -1330,6 +1350,9 @@ class PlexClient(MediaClient):
 
         # Sync all permissions and library access (no network calls here)
         for user in users_to_sync:
+            if user.email == owner_email:
+                self._sync_owner(user)
+                continue
             self._sync_user_permissions(
                 user, plex_users_by_email[user.email], library_access
             )

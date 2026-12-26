@@ -7,7 +7,7 @@ everyone" and pruned every local row.
 """
 
 from contextlib import contextmanager
-from unittest.mock import Mock, PropertyMock, patch
+from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
 import pytest
 
@@ -61,7 +61,7 @@ def _usernames(server):
 
 
 @contextmanager
-def _plex_remote(remote):
+def _plex_remote(remote, owner=None):
     """Patch the Plex API. The server is shared with ``remote`` (email -> user)."""
     # spec'd deliberately: a bare Mock auto-creates any attribute, which hides
     # typos like self.server.name (PlexServer exposes friendlyName, not name)
@@ -75,8 +75,9 @@ def _plex_remote(remote):
         patch.object(PlexClient, "_filter_users_for_server", return_value=remote),
         patch.object(PlexClient, "_sync_user_permissions", return_value=None),
     ):
+        admin.return_value = owner or MagicMock(email=None)
         admin.return_value.users.return_value = list(remote.values())
-        yield
+        yield admin.return_value
 
 
 def test_empty_remote_list_does_not_delete_local_users(session):
@@ -99,6 +100,54 @@ def test_genuine_removal_still_prunes(session):
         _client(PlexClient, server).list_users()
 
     assert _usernames(server) == {"keep"}
+
+
+def _owner():
+    return MagicMock(
+        email="owner@example.com", title="owner", thumb="https://plex.tv/o"
+    )
+
+
+def test_plex_owner_is_listed_with_everything(session):
+    """Plex lists only the people the server is shared with, not its owner."""
+    server = _make_server(session, "plex")
+    friends = {"keep@example.com": Mock(title="keep")}
+
+    for _ in range(2):  # the second sync must not add or remove the owner
+        with _plex_remote(dict(friends), _owner()):
+            _client(PlexClient, server).list_users()
+
+    owners = User.query.filter_by(email="owner@example.com").all()
+    assert len(owners) == 1
+    assert owners[0].username == "owner"
+    assert owners[0].photo == "https://plex.tv/o"
+    assert owners[0].is_admin
+    assert owners[0].allow_downloads
+    assert owners[0].allow_live_tv
+    assert owners[0].accessible_libraries is None  # all of them
+    assert User.query.filter_by(server_id=server.id).count() == 2
+
+
+def test_plex_owner_does_not_turn_an_empty_answer_into_a_removal(session):
+    """An empty list means "no answer", also when the owner is known."""
+    server = _make_server(session, "plex")
+    _seed(session, server, ["a", "b"])
+
+    with _plex_remote({}, _owner()):
+        _client(PlexClient, server).list_users()
+
+    assert _usernames(server) == {"a", "b"}
+
+
+def test_deleting_the_plex_owner_changes_nothing_in_plex(session):
+    server = _make_server(session, "plex")
+    friend = Mock(title="keep", email="keep@example.com", username="keep", id=7)
+
+    with _plex_remote({"keep@example.com": friend}, _owner()) as admin:
+        _client(PlexClient, server).delete_user("owner@example.com")
+
+    admin.removeFriend.assert_not_called()
+    admin.removeHomeUser.assert_not_called()
 
 
 # ─── The same bug was latent in every other backend ─────────────────────────

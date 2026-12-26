@@ -317,7 +317,7 @@ def _sync_client(row, plex_users, shares_get):
         assert _no_pending_writes(), "remote call while a DB write is pending"
         return shares_get(*args, **kwargs)
 
-    admin = Mock(uuid="uuid", authToken=row.api_key)
+    admin = Mock(uuid="uuid", authToken=row.api_key, email=None)
     admin.users.side_effect = users
     admin._session.get.side_effect = get
     client._admin = admin
