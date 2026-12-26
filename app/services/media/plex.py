@@ -384,6 +384,20 @@ class PlexClient(MediaClient):
 
         return users_by_email
 
+    def _sync_owner(self, user: User) -> None:
+        """Show the owner of the server, who has every library and permission.
+
+        There is no share to change or remove: ``delete_user``, ``disable_user``
+        and the update methods find no such friend and leave Plex as it is.
+        """
+        user.username = getattr(self.admin, "title", None) or user.username
+        user.photo = getattr(self.admin, "thumb", None)
+        user.is_admin = True
+        user.allow_downloads = True
+        user.allow_live_tv = True
+        user.allow_camera_upload = True
+        user.set_accessible_libraries(None)
+
     def _sync_user_permissions(
         self,
         user: User,
@@ -1308,7 +1322,15 @@ class PlexClient(MediaClient):
             raise
         _store_plex_users(getattr(self, "token", None), admin_users)
 
-        return self._filter_users_for_server(admin_users, self.server.machineIdentifier)
+        shared = self._filter_users_for_server(
+            admin_users, self.server.machineIdentifier
+        )
+        # Plex lists the people the server is shared with, not its owner. An
+        # empty list stays empty: it means "no answer".
+        owner_email = getattr(self.admin, "email", None)
+        if shared and owner_email:
+            shared[owner_email] = self.admin
+        return shared
 
     # The join stores the row and then sends the invite. For a moment
     # plex.tv has no invite and no user for the row. When the join fails
@@ -1414,6 +1436,9 @@ class PlexClient(MediaClient):
         context: dict[Any, tuple[bool, list[str]]] | None,
     ) -> None:
         # Sync all permissions and library access (no network calls here)
+        if remote_user is self.admin:
+            self._sync_owner(user)
+            return
         self._sync_user_permissions(user, remote_user, context)
 
     def _get_user_identifier_for_details(self, user: User) -> str | int | None:
