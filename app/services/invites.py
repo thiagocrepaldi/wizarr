@@ -58,6 +58,10 @@ def is_invite_valid(code: str) -> tuple[bool, str]:
             return False, "Invitation has expired."
     if is_used_up(invitation):
         return False, "Invitation has already been used."
+    from app.services.authentik.enrollment import is_allowed_here
+
+    if not is_allowed_here(invitation):
+        return False, "Invalid code"
     return True, "okay"
 
 

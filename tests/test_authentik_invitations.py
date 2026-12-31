@@ -280,3 +280,39 @@ def test_connection_test(admin_client, authentik):
 def test_settings_need_an_admin(client, authentik):
     assert client.get("/settings/authentik").status_code in (302, 401)
     assert client.post("/settings/authentik/test").status_code in (302, 401)
+
+
+@pytest.mark.parametrize("host", ["wizarr.example.com", "WIZARR.example.com:443"])
+def test_a_public_address_opens_only_invitations_with_authentik(
+    client, authentik, joined, monkeypatch, host
+):
+    monkeypatch.setenv("AUTHENTIK_ONLY_HOSTS", "wizarr.example.com, other.example.com")
+    public, home = {"base_url": f"https://{host}"}, {"base_url": "http://home.lan"}
+    plain, checked = invite(create_authentik_user="").code, invite().code
+
+    assert "join-form" in client.get(f"/j/{plain}", **home).text
+    page = client.get(f"/j/{plain}", **public)
+    assert "join-form" not in page.text
+    assert "Films" not in page.text
+    assert client.get(f"/join?code={plain}", **public).status_code == 404
+    client.post("/invitation/process", data={**JOIN, "code": plain}, **public)
+    client.post("/join", data={"code": plain, "token": "t"}, **public)
+    assert not joined
+
+    assert f"/j/{checked}/authentik" in client.get(f"/j/{checked}", **public).text
+
+    # Authentik is turned off later: the public address stays closed.
+    AuthentikConfiguration.query.update({"enabled": False})
+    client.post("/invitation/process", data={**JOIN, "code": checked}, **public)
+    assert "join-form" not in client.get(f"/j/{checked}", **public).text
+    assert not joined
+
+
+def test_the_steps_are_closed_too_on_a_public_address(app, authentik, monkeypatch):
+    from app.services.invite_code_manager import InviteCodeManager
+
+    monkeypatch.setenv("AUTHENTIK_ONLY_HOSTS", "wizarr.example.com")
+    code = invite(create_authentik_user="").code
+    for address, valid in (("https://wizarr.example.com", False), ("http://h", True)):
+        with app.test_request_context(base_url=address):
+            assert InviteCodeManager.validate_invite_code(code)[0] is valid

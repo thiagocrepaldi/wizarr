@@ -12,8 +12,10 @@ each browser, and never more rows than people.
 
 import datetime
 import logging
+import os
 import secrets
 
+from flask import has_request_context, request
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
@@ -58,6 +60,20 @@ def client_for(config: AuthentikConfiguration) -> AuthentikClient:
 
 def is_required(invitation: Invitation) -> bool:
     return bool(invitation.create_authentik_user) and configuration() is not None
+
+
+def is_allowed_here(invitation: Invitation) -> bool:
+    """False on an address that opens only invitations with Authentik.
+
+    ``AUTHENTIK_ONLY_HOSTS`` has these addresses of Wizarr, with commas. The
+    answer is also False when Authentik is off: nobody goes past the step.
+    """
+    names = os.getenv("AUTHENTIK_ONLY_HOSTS", "").lower().split(",")
+    only = {name.strip() for name in names if name.strip()}
+    if not only or not has_request_context():
+        return True
+    host = request.host.lower().partition(":")[0].rstrip(".")
+    return host not in only or is_required(invitation)
 
 
 def _browser(invitation: Invitation) -> str:

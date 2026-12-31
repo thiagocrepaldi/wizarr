@@ -84,6 +84,11 @@ class InviteCodeManager:
         if is_used_up(invitation):
             return False, None
 
+        from app.services.authentik.enrollment import is_allowed_here
+
+        if not is_allowed_here(invitation):
+            return False, None
+
         return True, invitation
 
     @staticmethod
