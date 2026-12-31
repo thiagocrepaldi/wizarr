@@ -1106,15 +1106,31 @@ def combo(category: str, idx: int = 0):
     steps: list = []
     step_server_mapping: list = []  # Track which server type each step belongs to
 
+    def shown_before(step, stype: str) -> bool:
+        """A step of an earlier server type that looks the same for this one.
+
+        The same source can show another server name or address, so compare
+        the rendered steps.
+        """
+
+        def page(server_type: str) -> str:
+            ctx = cfg | _get_server_context(server_type, phase) | {"_": _}
+            return _render(step, ctx, server_type=server_type)
+
+        same_source = {
+            earlier_type
+            for earlier, earlier_type in zip(steps, step_server_mapping, strict=True)
+            if earlier.content == step.content
+        }
+        return bool(same_source) and page(stype) in map(page, same_source)
+
     for stype in unique_order:
         # Get steps for this server type with the specified category
         try:
-            # A step with the same text for several server types shows once.
-            seen_texts = {step.content.strip() for step in steps}
             server_steps = [
                 step
                 for step in _steps(stype, cfg, category=category)
-                if step.content.strip() not in seen_texts
+                if not shown_before(step, stype)
             ]
             steps.extend(server_steps)
             step_server_mapping.extend([stype] * len(server_steps))
