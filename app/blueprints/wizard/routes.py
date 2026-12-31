@@ -1109,7 +1109,13 @@ def combo(category: str, idx: int = 0):
     for stype in unique_order:
         # Get steps for this server type with the specified category
         try:
-            server_steps = _steps(stype, cfg, category=category)
+            # A step with the same text for several server types shows once.
+            seen_texts = {step.content.strip() for step in steps}
+            server_steps = [
+                step
+                for step in _steps(stype, cfg, category=category)
+                if step.content.strip() not in seen_texts
+            ]
             steps.extend(server_steps)
             step_server_mapping.extend([stype] * len(server_steps))
         except Exception as e:

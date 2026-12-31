@@ -227,6 +227,35 @@ class TestComboWizardErrors:
         assert response.location == "/j/COMBO123"
 
 
+class TestComboWizardRepeatedStep:
+    def test_a_step_with_the_same_text_shows_once(self, client, session):
+        _add_invitation(session, "COMBO123")
+        _start_invite_session(client, "COMBO123")
+        for server_type in ("jellyfin", "plex"):
+            for position, text in enumerate(("# Connect", f"# About {server_type}")):
+                session.add(
+                    WizardStep(
+                        server_type=server_type,
+                        category="pre_invite",
+                        position=position,
+                        markdown=text,
+                    )
+                )
+        session.commit()
+        with client.session_transaction() as sess:
+            sess["wizard_server_order"] = ["jellyfin", "plex"]
+
+        pages = [
+            client.get(f"/wizard/combo/pre_invite/{idx}", headers={"HX-Request": "1"})
+            for idx in range(3)
+        ]
+
+        assert b"Connect" in pages[0].data
+        assert b"About jellyfin" in pages[1].data
+        assert b"About plex" in pages[2].data
+        assert pages[2].headers["X-Current-Server-Type"] == "plex"
+
+
 class TestBundleWizardErrors:
     def test_bundle_wizard_without_bundle_id(self, client, session):
         _add_invitation(session, "BUNDLE123")
